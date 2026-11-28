@@ -3,9 +3,6 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
-# ==============================================================================
-# KONFIGURASI HALAMAN & STYLING MINIMALIS 
-# ==============================================================================
 st.set_page_config(
     page_title="ECG Arrhythmia Classifier | 1D CNN-LSTM",
     layout="wide",
@@ -14,20 +11,15 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-    /* Font & warna dasar */
     html, body, [class*="css"] {
         font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         color: #1E293B;
     }
-
-    /* Ruang atas halaman agar lebih proporsional */
     .block-container {
         padding-top: 2.2rem;
         padding-bottom: 3rem;
         max-width: 1180px;
     }
-
-    /* Header utama */
     .main-title {
         font-size: 2.0rem;
         font-weight: 700;
@@ -42,8 +34,6 @@ st.markdown("""
         margin-bottom: 1.8rem;
         font-weight: 400;
     }
-
-    /* Styling Sidebar */
     section[data-testid="stSidebar"] {
         background-color: #F8FAFC;
         border-right: 1px solid #E2E8F0;
@@ -57,8 +47,6 @@ st.markdown("""
         margin-top: 1.2rem;
         margin-bottom: 0.5rem;
     }
-
-    /* Styling Tabs */
     .stTabs [data-baseweb="tab-list"] {
         gap: 2rem;
         border-bottom: 1px solid #E2E8F0;
@@ -77,8 +65,6 @@ st.markdown("""
         font-weight: 600 !important;
         border-bottom-color: #0F172A !important;
     }
-
-    /* Tombol Primary yang elegan (Deep Slate) */
     .stButton > button[kind="primary"] {
         background-color: #0F172A;
         color: #FFFFFF;
@@ -93,8 +79,20 @@ st.markdown("""
         background-color: #334155;
         color: #FFFFFF;
     }
-
-    /* Kartu Metrik */
+    .stButton > button[kind="secondary"] {
+        background-color: #FFFFFF;
+        color: #334155;
+        border: 1px solid #CBD5E1;
+        border-radius: 6px;
+        padding: 0.5rem 1.2rem;
+        font-weight: 500;
+        transition: all 0.15s ease;
+    }
+    .stButton > button[kind="secondary"]:hover {
+        background-color: #F1F5F9;
+        color: #0F172A;
+        border-color: #94A3B8;
+    }
     div[data-testid="stMetric"] {
         background-color: #FFFFFF;
         border: 1px solid #E2E8F0;
@@ -114,8 +112,6 @@ st.markdown("""
         color: #0F172A;
         font-weight: 700;
     }
-
-    /* Kotak Memo Diagnosis */
     .memo-card {
         background-color: #F8FAFC;
         border: 1px solid #E2E8F0;
@@ -158,7 +154,6 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Pengaturan tema Matplotlib agar serasi dengan UI minimalis
 plt.rcParams.update({
     "axes.edgecolor": "#CBD5E1",
     "axes.linewidth": 0.8,
@@ -179,64 +174,35 @@ plt.rcParams.update({
 })
 
 
-# ==============================================================================
-# BAGIAN 1: FUNGSI AKTIVASI & TURUNANNYA 
-# ==============================================================================
+# --- Fungsi Aktivasi & Turunannya ---
 def binary_sigmoid(v, alpha=1.0):
-    """
-    Binary Sigmoid Function (Materi 2 Slide 12 & SLP):
-    y = 1 / (1 + exp(-alpha * v))
-    """
     v_clipped = np.clip(alpha * v, -50.0, 50.0)
     return 1.0 / (1.0 + np.exp(-v_clipped))
 
 def d_binary_sigmoid(y, alpha=1.0):
-    """
-    Turunan pertama Binary Sigmoid g(v) (SLP Slide 3 & MLP.pdf):
-    g(v) = alpha * y * (1 - y)
-    """
     return alpha * y * (1.0 - y)
 
 def bipolar_sigmoid(v, alpha=1.0):
-    """
-    Hyperbolic Tangent / Bipolar Sigmoid Function (Materi 2 Slide 13):
-    y = (1 - exp(-2 * alpha * v)) / (1 + exp(-2 * alpha * v))
-    """
     v_clipped = np.clip(2.0 * alpha * v, -50.0, 50.0)
     exp_neg = np.exp(-v_clipped)
     return (1.0 - exp_neg) / (1.0 + exp_neg)
 
 def d_bipolar_sigmoid(y, alpha=1.0):
-    """
-    Turunan pertama Bipolar Sigmoid g(v) (SLP Slide 3 & MLP.pdf):
-    g(v) = alpha * (1 - y^2)
-    """
     return alpha * (1.0 - y ** 2)
 
 def relu(v):
-    """
-    Rectified Linear Unit / ReLU (Materi 2 Slide 14):
-    y = max(0, v)
-    """
     return np.maximum(0.0, v)
 
 def d_relu(v):
-    """Turunan ReLU: 1 jika v > 0, selain itu 0."""
     return (v > 0).astype(float)
 
 
-# ==============================================================================
-# BAGIAN 2: GENERATOR SINYAL ECG SINTETIS & DETEKSI R-PEAK (FROM SCRATCH)
-# ==============================================================================
+# --- Generator Sinyal ECG & Deteksi R-Peak ---
 def generate_ecg_signal(bpm, duration=5.0, fs=100, noise_level=0.05):
-    """
-    Membuat sinyal ECG sintetis realistis (gelombang P-QRS-T) berdasarkan BPM.
-    """
     n_samples = int(duration * fs)
     t = np.linspace(0, duration, n_samples)
     signal = np.zeros(n_samples)
 
-    # Interval RR dalam detik = 60 / BPM
     rr_interval = 60.0 / bpm
     r_pos = np.random.uniform(0.15, min(0.5, rr_interval * 0.8))
 
@@ -248,7 +214,6 @@ def generate_ecg_signal(bpm, duration=5.0, fs=100, noise_level=0.05):
         signal -= 0.25 * np.exp(-((t - (r_pos + 0.03)) ** 2) / (2 * 0.012 ** 2))
         signal += 0.30 * np.exp(-((t - (r_pos + 0.20)) ** 2) / (2 * 0.045 ** 2))
 
-        # Variabilitas alami (HRV) pada interval RR berikutnya
         jitter = np.random.normal(0, 0.02 * rr_interval)
         r_pos += max(0.25, rr_interval + jitter)
 
@@ -256,10 +221,6 @@ def generate_ecg_signal(bpm, duration=5.0, fs=100, noise_level=0.05):
     return signal
 
 def detect_r_peaks_manual(signal, fs=100):
-    """
-    Mendeteksi indeks puncak R (R-Peak) secara manual tanpa library scipy.
-    Menghitung rata-rata interval RR dan estimasi Heart Rate (BPM).
-    """
     sig_norm = (signal - np.mean(signal)) / (np.std(signal) + 1e-8)
     threshold = 1.5
     min_dist = int(0.25 * fs)
@@ -285,15 +246,10 @@ def detect_r_peaks_manual(signal, fs=100):
     return peaks, rr_intervals, mean_rr, est_bpm
 
 
-# ==============================================================================
-# BAGIAN 3: ARSITEKTUR 1D CNN - LSTM FROM SCRATCH (NUMPY MURNI)
-# ==============================================================================
+# --- Model 1D CNN-LSTM ---
 class CNNLSTMFromScratch:
     def __init__(self, seq_len=500, num_filters=4, kernel_size=7, conv_stride=2,
                  pool_size=10, lstm_hidden=8, num_classes=2, alpha=1.0, seed=42):
-        """
-        Inisialisasi arsitektur hybrid 1D CNN + LSTM + Output Layer (MLP).
-        """
         np.random.seed(seed)
         self.seq_len = seq_len
         self.num_filters = num_filters
@@ -304,31 +260,27 @@ class CNNLSTMFromScratch:
         self.num_classes = num_classes
         self.alpha = alpha
 
-        # 1. Inisialisasi Bobot & Bias 1D CNN (nilai random kecil, Materi 4 Slide 16)
+        # Inisialisasi bobot & threshold CNN
         self.W_conv = np.random.uniform(-0.3, 0.3, (num_filters, kernel_size))
         self.th_conv = np.zeros(num_filters)
 
-        # 2. Inisialisasi Bobot & Bias LSTM
+        # Inisialisasi bobot & bias gerbang LSTM (forget, input, cell, output)
         concat_dim = self.H + self.num_filters
         scale = 0.5 / np.sqrt(concat_dim)
 
         self.Wf = np.random.uniform(-scale, scale, (self.H, concat_dim))
         self.bf = np.ones(self.H) * 0.5
-
         self.Wi = np.random.uniform(-scale, scale, (self.H, concat_dim))
         self.bi = np.zeros(self.H)
-
         self.Wc = np.random.uniform(-scale, scale, (self.H, concat_dim))
         self.bc = np.zeros(self.H)
-
         self.Wo = np.random.uniform(-scale, scale, (self.H, concat_dim))
         self.bo = np.zeros(self.H)
 
-        # 3. Inisialisasi Bobot & Threshold Output Layer (seperti Layer 3 di MLP.pdf)
+        # Inisialisasi bobot & threshold output layer
         self.W_out = np.random.uniform(-0.5, 0.5, (num_classes, self.H))
         self.th_out = np.zeros(num_classes)
 
-        # Buffer untuk Momentum Updating (Materi 4 Slide 17)
         self._init_momentum_buffers()
 
     def _init_momentum_buffers(self):
@@ -341,29 +293,22 @@ class CNNLSTMFromScratch:
         self.v_W_out = np.zeros_like(self.W_out)
         self.v_th_out = np.zeros_like(self.th_out)
 
-    # --------------------------------------------------------------------------
-    # FORWARD PASS (FEEDFORWARD)
-    # --------------------------------------------------------------------------
     def forward(self, x_raw):
-        # Normalisasi Z-score sinyal input
         x = (x_raw - np.mean(x_raw)) / (np.std(x_raw) + 1e-8)
 
-        # TAHAP 1: 1D CONVOLUTION (Ekstraksi Fitur Gelombang ECG)
+        # 1D Convolution
         conv_len = (len(x) - self.kernel_size) // self.conv_stride + 1
         conv_pre = np.zeros((conv_len, self.num_filters))
-
         for i in range(conv_len):
             start = i * self.conv_stride
             window = x[start:start + self.kernel_size]
             conv_pre[i] = self.W_conv @ window + self.th_conv
-
         conv_act = relu(conv_pre)
 
-        # TAHAP 2: 1D MAX POOLING (Downsampling ke Time Steps)
+        # 1D Max Pooling
         T = conv_len // self.pool_size
         pooled = np.zeros((T, self.num_filters))
         pool_argmax = np.zeros((T, self.num_filters), dtype=int)
-
         for t in range(T):
             start = t * self.pool_size
             end = start + self.pool_size
@@ -372,11 +317,10 @@ class CNNLSTMFromScratch:
             pool_argmax[t] = start + idx_max
             pooled[t] = seg[idx_max, np.arange(self.num_filters)]
 
-        # TAHAP 3: LSTM (Memori Temporal / Recurrent NN dengan delay z^-1)
+        # LSTM forward
         h_prev = np.zeros(self.H)
         c_prev = np.zeros(self.H)
         lstm_cache = []
-
         for t in range(T):
             xt = pooled[t]
             concat = np.concatenate([h_prev, xt])
@@ -396,7 +340,7 @@ class CNNLSTMFromScratch:
             })
             h_prev, c_prev = h_t, c_t
 
-        # TAHAP 4: OUTPUT LAYER (Klasifikasi Akhir seperti Layer 3 MLP.pdf)
+        # Output layer
         h_last = h_prev
         v_out = self.W_out @ h_last + self.th_out
         y_out = binary_sigmoid(v_out, self.alpha)
@@ -410,27 +354,21 @@ class CNNLSTMFromScratch:
         }
         return y_out, cache
 
-    # --------------------------------------------------------------------------
-    # BACKWARD PASS (BACKPROPAGATION & BPTT) + UPDATE BOBOT
-    # --------------------------------------------------------------------------
     def backward_and_update(self, d_target, cache, miu, momentum=0.0):
         y_out = cache["y_out"]
         g_out = cache["g_out"]
         h_last = cache["h_last"]
 
-        # 1. Hitung Error Sesaat: E = 0.5 * sum((d - y)^2)
+        # Error MSE & delta output layer
         er = d_target - y_out
         mse_sample = 0.5 * np.sum(er ** 2)
-
-        # 2. Delta Error Output Layer: delta = (d - y) * g(v)
         delta_out = er * g_out
         dW_out = np.outer(delta_out, h_last)
         dth_out = delta_out
 
+        # Backpropagation Through Time (BPTT) LSTM
         dh_next = self.W_out.T @ delta_out
         dc_next = np.zeros(self.H)
-
-        # 3. Backpropagation Through Time (BPTT) pada LSTM
         lstm_cache = cache["lstm_cache"]
         T = len(lstm_cache)
 
@@ -447,9 +385,7 @@ class CNNLSTMFromScratch:
             f_t, i_t, c_tilde, o_t = st_t["f_t"], st_t["i_t"], st_t["c_tilde"], st_t["o_t"]
             tanh_c = st_t["tanh_c"]
 
-            do = dh_next * tanh_c
-            delta_o = do * d_binary_sigmoid(o_t, self.alpha)
-
+            delta_o = (dh_next * tanh_c) * d_binary_sigmoid(o_t, self.alpha)
             dc_total = dc_next + dh_next * o_t * d_bipolar_sigmoid(tanh_c, self.alpha)
             delta_f = (dc_total * c_prev) * d_binary_sigmoid(f_t, self.alpha)
             delta_i = (dc_total * c_tilde) * d_binary_sigmoid(i_t, self.alpha)
@@ -466,14 +402,13 @@ class CNNLSTMFromScratch:
             d_pooled[t] = d_concat[self.H:]
             dc_next = dc_total * f_t
 
-        # 4. Backprop melalui Max Pooling 1D
+        # Backprop Max Pooling & Conv1D
         d_conv_act = np.zeros_like(cache["conv_act"])
         pool_argmax = cache["pool_argmax"]
         for t in range(T):
             for f in range(self.num_filters):
                 d_conv_act[pool_argmax[t, f], f] += d_pooled[t, f]
 
-        # 5. Backprop melalui ReLU & 1D Convolution
         d_conv_pre = d_conv_act * d_relu(cache["conv_pre"])
         dW_conv = np.zeros_like(self.W_conv)
         dth_conv = np.sum(d_conv_pre, axis=0)
@@ -484,13 +419,11 @@ class CNNLSTMFromScratch:
             window = x_norm[start:start + self.kernel_size]
             dW_conv += np.outer(d_conv_pre[i], window)
 
-        # Clipping gradien untuk stabilitas numerik
-        clip_val = 5.0
+        # Gradient clipping & update bobot dengan momentum
         grads = [dW_out, dth_out, dWf, dbf, dWi, dbi, dWc, dbc, dWo, dbo, dW_conv, dth_conv]
-        grads = [np.clip(g, -clip_val, clip_val) for g in grads]
+        grads = [np.clip(g, -5.0, 5.0) for g in grads]
         dW_out, dth_out, dWf, dbf, dWi, dbi, dWc, dbc, dWo, dbo, dW_conv, dth_conv = grads
 
-        # 6. Update Bobot & Threshold dengan Momentum (Materi 4 Slide 17)
         def apply_update(param, grad, vel):
             vel[:] = miu * grad + momentum * vel
             param += vel
@@ -507,14 +440,8 @@ class CNNLSTMFromScratch:
         return mse_sample
 
 
-# ==============================================================================
-# BAGIAN 4: UTILITAS BACA FILE (CSV / TXT) & ANALISIS MEMO DIAGNOSIS
-# ==============================================================================
+# --- Utilitas Data & Memo Diagnosis ---
 def load_signal_file(uploaded_file, target_len=500):
-    """
-    Membaca file dataset ECG (.csv atau .txt) dengan deteksi pemisah otomatis
-    (koma, tab, atau spasi).
-    """
     try:
         df = pd.read_csv(uploaded_file, header=None, sep=None, engine="python")
     except Exception:
@@ -547,9 +474,6 @@ def load_signal_file(uploaded_file, target_len=500):
     return np.array(signals)
 
 def build_diagnosis_memo(signal, model, fs=100):
-    """
-    Menghasilkan indeks pendukung diagnosis untuk panel Memo.
-    """
     y_out, cache = model.forward(signal)
     pred_idx = int(np.argmax(y_out))
     pred_label = "Takikardia" if pred_idx == 1 else "Bradikardia"
@@ -589,16 +513,9 @@ def build_diagnosis_memo(signal, model, fs=100):
     }
 
 
-# ==============================================================================
-# BAGIAN 5: ANTARMUKA PENGGUNA MINIMALIS (STREAMLIT UI)
-# ==============================================================================
-st.markdown('<div class="main-title">Klasifikasi Aritmia ECG: Takikardia & Bradikardia</div>', unsafe_allow_html=True)
-st.markdown(
-    '<div class="main-subtitle">Implementasi Hybrid 1D CNN-LSTM From Scratch (Python & NumPy) &mdash; Project ETS Dasar Sistem Cerdas</div>',
-    unsafe_allow_html=True
-)
-
-# Inisialisasi Session State
+# --- Session State & Fungsi Reset ---
+if "reset_counter" not in st.session_state:
+    st.session_state.reset_counter = 0
 if "X_train" not in st.session_state:
     st.session_state.X_train = None
     st.session_state.y_train = None
@@ -610,7 +527,25 @@ if "mse_history" not in st.session_state:
     st.session_state.mse_history = []
     st.session_state.miu_history = []
 
-# Sidebar Pengaturan Parameter
+def reset_program():
+    st.session_state.X_train = None
+    st.session_state.y_train = None
+    st.session_state.X_test = None
+    st.session_state.y_test = None
+    st.session_state.model = None
+    st.session_state.mse_history = []
+    st.session_state.miu_history = []
+    st.session_state.reset_counter += 1
+    st.rerun()
+
+
+# --- Antarmuka Streamlit ---
+st.markdown('<div class="main-title">Klasifikasi Aritmia ECG: Takikardia & Bradikardia</div>', unsafe_allow_html=True)
+st.markdown(
+    '<div class="main-subtitle">Implementasi Hybrid 1D CNN-LSTM &mdash; Project ETS Dasar Sistem Cerdas</div>',
+    unsafe_allow_html=True
+)
+
 with st.sidebar:
     st.markdown("### Parameter Jaringan")
     fs = st.number_input("Frekuensi Sampling ECG (Hz)", min_value=50, max_value=500, value=100, step=10)
@@ -630,12 +565,12 @@ with st.sidebar:
     epsilon = st.number_input("Error Limit / Epsilon (ε)", min_value=0.0001, max_value=0.5, value=0.01, format="%.4f")
     max_epochs = st.slider("Maksimum Epoch", 10, 200, 40, step=5)
 
-# Tiga Tab Utama
+    st.divider()
+    if st.button("Reset / Mulai dari Awal", type="secondary", use_container_width=True, key="reset_sidebar"):
+        reset_program()
+
 tab1, tab2, tab3 = st.tabs(["01  Input Dataset", "02  Training Model", "03  Testing & Memo Diagnosis"])
 
-# ------------------------------------------------------------------------------
-# TAB 1: INPUT DATASET
-# ------------------------------------------------------------------------------
 with tab1:
     st.markdown("#### Persiapan Database Sinyal ECG")
     sumber_data = st.radio(
@@ -655,7 +590,7 @@ with tab1:
             X_bradi = np.array([generate_ecg_signal(np.random.uniform(40, 58), duration=5.0, fs=fs) for _ in range(n_per_class)])
             X_taki = np.array([generate_ecg_signal(np.random.uniform(105, 145), duration=5.0, fs=fs) for _ in range(n_per_class)])
 
-            # Desired Output: Bradikardia = [1, 0], Takikardia = [0, 1]
+            # Target one-hot: Bradikardia [1, 0], Takikardia [0, 1]
             y_bradi = np.tile([1.0, 0.0], (n_per_class, 1))
             y_taki = np.tile([0.0, 1.0], (n_per_class, 1))
 
@@ -674,9 +609,17 @@ with tab1:
         st.caption("Unggah file dataset secara terpisah untuk kelas Bradikardia dan Takikardia (format .csv atau .txt).")
         c1, c2 = st.columns(2)
         with c1:
-            file_bradi = st.file_uploader("Database Bradikardia (.csv / .txt)", type=["csv", "txt"])
+            file_bradi = st.file_uploader(
+                "Database Bradikardia (.csv / .txt)",
+                type=["csv", "txt"],
+                key=f"bradi_{st.session_state.reset_counter}"
+            )
         with c2:
-            file_taki = st.file_uploader("Database Takikardia (.csv / .txt)", type=["csv", "txt"])
+            file_taki = st.file_uploader(
+                "Database Takikardia (.csv / .txt)",
+                type=["csv", "txt"],
+                key=f"taki_{st.session_state.reset_counter}"
+            )
 
         test_ratio_csv = st.slider("Persentase Split Testing (%)", 10, 40, 20, step=5) / 100.0
 
@@ -718,9 +661,6 @@ with tab1:
         plt.tight_layout()
         st.pyplot(fig)
 
-# ------------------------------------------------------------------------------
-# TAB 2: TRAINING MODEL
-# ------------------------------------------------------------------------------
 with tab2:
     st.markdown("#### Proses Training Jaringan (Backpropagation & BPTT)")
     if st.session_state.X_train is None:
@@ -791,9 +731,6 @@ with tab2:
                 plt.tight_layout()
                 st.pyplot(fig_miu)
 
-# ------------------------------------------------------------------------------
-# TAB 3: TESTING & MEMO DIAGNOSIS
-# ------------------------------------------------------------------------------
 with tab3:
     st.markdown("#### Evaluasi Model & Memo Diagnosis")
     if st.session_state.model is None:
@@ -826,7 +763,11 @@ with tab3:
             test_signal = st.session_state.X_test[idx_pilih]
             true_label_str = "Takikardia" if np.argmax(st.session_state.y_test[idx_pilih]) == 1 else "Bradikardia"
         elif mode_uji == "Upload File Baru (.csv / .txt)":
-            up_test = st.file_uploader("Upload 1 file sinyal ECG pasien", type=["csv", "txt"], key="test_file")
+            up_test = st.file_uploader(
+                "Upload 1 file sinyal ECG pasien",
+                type=["csv", "txt"],
+                key=f"test_file_{st.session_state.reset_counter}"
+            )
             if up_test is not None:
                 sigs = load_signal_file(up_test, target_len=seq_len)
                 if len(sigs) > 0:
@@ -839,7 +780,6 @@ with tab3:
         if test_signal is not None:
             memo = build_diagnosis_memo(test_signal, model, fs=fs)
 
-            # Plot Sinyal ECG Uji
             fig_t, ax_t = plt.subplots(figsize=(11, 3.1))
             t_axis = np.arange(len(test_signal)) / fs
             ax_t.plot(t_axis, test_signal, label="Sinyal ECG", color="#1E293B", linewidth=1.2)
@@ -853,14 +793,12 @@ with tab3:
             plt.tight_layout()
             st.pyplot(fig_t)
 
-            # 4 Kartu Metrik Ringkas
             m1, m2, m3, m4 = st.columns(4)
             m1.metric("Klasifikasi", memo["label"])
             m2.metric("Estimasi Heart Rate", f"{memo['est_bpm']:.1f} BPM")
             m3.metric("Interval RR Rata-rata", f"{memo['mean_rr']:.3f} dtk")
             m4.metric("Kepercayaan CNN-LSTM", f"{memo['confidence']:.1f}%")
 
-            # Panel Memo Diagnosis (HTML Table Minimalis)
             st.markdown(f"""
             <div class="memo-card">
                 <div class="memo-header">Memo Indeks Pendukung Diagnosis</div>
@@ -877,3 +815,7 @@ with tab3:
                 </table>
             </div>
             """, unsafe_allow_html=True)
+
+            st.divider()
+            if st.button("Mulai Ulang dari Awal", type="secondary", key="reset_tab3"):
+                reset_program()
