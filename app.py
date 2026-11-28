@@ -441,18 +441,66 @@ class CNNLSTMFromScratch:
 
 
 # --- Utilitas Data & Memo Diagnosis ---
-def load_signal_file(uploaded_file, target_len=500):
+def load_signal_file(uploaded_file, target_len=500, target_fs=100):
+    uploaded_file.seek(0)
     try:
         df = pd.read_csv(uploaded_file, header=None, sep=None, engine="python")
     except Exception:
         uploaded_file.seek(0)
-        df = pd.read_csv(uploaded_file, header=None, delim_whitespace=True)
+        df = pd.read_csv(uploaded_file, header=None, sep=r"\s+")
+
+    # Cari indeks kolom Lead II dari header jika ada
+    first_row_str = [str(c).strip().lower() for c in df.iloc[0].values]
+    lead_ii_idx = next((i for i, name in enumerate(first_row_str) if name == "ii"), None)
 
     df_num = df.apply(pd.to_numeric, errors="coerce").dropna(how="all").dropna(axis=1, how="all")
     arr = df_num.values
 
+    if arr.size == 0:
+        return np.empty((0, target_len))
+
     signals = []
-    if arr.shape[1] == 1 or arr.shape[0] == 1:
+
+    # KASUS 1: Time-series multi-kolom (misal file 12-lead .txt: banyak baris, <= 20 kolom)
+    if arr.shape[0] > 50 and arr.shape[1] <= 20:
+        col0 = arr[:, 0]
+        is_time_col = len(col0) > 2 and np.all(np.diff(col0[:min(50, len(col0))]) > 0)
+
+        # Utamakan Lead II (standar klinis untuk ritme & R-peak)
+        if lead_ii_idx is not None and lead_ii_idx < arr.shape[1]:
+            sig = arr[:, lead_ii_idx]
+        elif is_time_col and arr.shape[1] >= 3:
+            sig = arr[:, 2]  # kolom 0=t, 1=I, 2=II
+        elif is_time_col and arr.shape[1] == 2:
+            sig = arr[:, 1]
+        else:
+            sig = arr[:, 0]
+
+        sig = sig[~np.isnan(sig)]
+
+        # Resampling otomatis dari fs asli file (misal 500 Hz) ke target_fs sidebar (misal 100 Hz)
+        if is_time_col:
+            dt = np.median(np.diff(col0))
+            if dt > 0:
+                fs_orig = 1.0 / dt
+                if abs(fs_orig - target_fs) > 1.0:
+                    n_new = max(target_len, int(round(len(sig) * target_fs / fs_orig)))
+                    x_old = np.linspace(0, 1, len(sig))
+                    x_new = np.linspace(0, 1, n_new)
+                    sig = np.interp(x_new, x_old, sig)
+
+        # Potong per segmen 5 detik dengan overlap 50%
+        step = max(1, target_len // 2)
+        if len(sig) >= target_len:
+            for start in range(0, len(sig) - target_len + 1, step):
+                signals.append(sig[start:start + target_len])
+        elif len(sig) > 20:
+            x_old = np.linspace(0, 1, len(sig))
+            x_new = np.linspace(0, 1, target_len)
+            signals.append(np.interp(x_new, x_old, sig))
+
+    # KASUS 2: Format 1 baris panjang
+    elif arr.shape[0] == 1:
         flat = arr.flatten()
         flat = flat[~np.isnan(flat)]
         n_seg = len(flat) // target_len
@@ -462,6 +510,8 @@ def load_signal_file(uploaded_file, target_len=500):
             x_old = np.linspace(0, 1, len(flat))
             x_new = np.linspace(0, 1, target_len)
             signals.append(np.interp(x_new, x_old, flat))
+
+    # KASUS 3: Format matriks (1 baris = 1 sampel, > 20 kolom)
     else:
         for row in arr:
             row_clean = row[~np.isnan(row)]
@@ -471,7 +521,8 @@ def load_signal_file(uploaded_file, target_len=500):
                 x_old = np.linspace(0, 1, len(row_clean))
                 x_new = np.linspace(0, 1, target_len)
                 signals.append(np.interp(x_new, x_old, row_clean))
-    return np.array(signals)
+
+    return np.array(signals) if len(signals) > 0 else np.empty((0, target_len))
 
 def build_diagnosis_memo(signal, model, fs=100):
     y_out, cache = model.forward(signal)
@@ -606,41 +657,49 @@ with tab1:
             st.success(f"Dataset siap digunakan. Training: {len(st.session_state.X_train)} sampel | Testing: {len(st.session_state.X_test)} sampel.")
 
     else:
-        st.caption("Unggah file dataset secara terpisah untuk kelas Bradikardia dan Takikardia (format .csv atau .txt).")
+        st.caption("Unggah satu atau beberapa file dataset secara terpisah untuk kelas Bradikardia dan Takikardia (format .csv atau .txt).")
         c1, c2 = st.columns(2)
         with c1:
-            file_bradi = st.file_uploader(
+            files_bradi = st.file_uploader(
                 "Database Bradikardia (.csv / .txt)",
                 type=["csv", "txt"],
+                accept_multiple_files=True,
                 key=f"bradi_{st.session_state.reset_counter}"
             )
         with c2:
-            file_taki = st.file_uploader(
+            files_taki = st.file_uploader(
                 "Database Takikardia (.csv / .txt)",
                 type=["csv", "txt"],
+                accept_multiple_files=True,
                 key=f"taki_{st.session_state.reset_counter}"
             )
 
         test_ratio_csv = st.slider("Persentase Split Testing (%)", 10, 40, 20, step=5) / 100.0
 
-        if file_bradi is not None and file_taki is not None:
+        if files_bradi and files_taki:
             if st.button("Muat & Proses Dataset", type="primary"):
-                X_bradi = load_signal_file(file_bradi, target_len=seq_len)
-                X_taki = load_signal_file(file_taki, target_len=seq_len)
+                list_bradi = [load_signal_file(f, target_len=seq_len, target_fs=fs) for f in files_bradi]
+                list_taki = [load_signal_file(f, target_len=seq_len, target_fs=fs) for f in files_taki]
 
-                y_bradi = np.tile([1.0, 0.0], (len(X_bradi), 1))
-                y_taki = np.tile([0.0, 1.0], (len(X_taki), 1))
+                X_bradi = np.vstack([x for x in list_bradi if len(x) > 0]) if any(len(x) > 0 for x in list_bradi) else np.empty((0, seq_len))
+                X_taki = np.vstack([x for x in list_taki if len(x) > 0]) if any(len(x) > 0 for x in list_taki) else np.empty((0, seq_len))
 
-                X_all = np.vstack([X_bradi, X_taki])
-                y_all = np.vstack([y_bradi, y_taki])
+                if len(X_bradi) == 0 or len(X_taki) == 0:
+                    st.error(f"Gagal membaca sinyal. Bradikardia: {len(X_bradi)} segmen | Takikardia: {len(X_taki)} segmen.")
+                else:
+                    y_bradi = np.tile([1.0, 0.0], (len(X_bradi), 1))
+                    y_taki = np.tile([0.0, 1.0], (len(X_taki), 1))
 
-                idx = np.random.permutation(len(X_all))
-                X_all, y_all = X_all[idx], y_all[idx]
-                split = max(1, int(len(X_all) * (1 - test_ratio_csv)))
+                    X_all = np.vstack([X_bradi, X_taki])
+                    y_all = np.vstack([y_bradi, y_taki])
 
-                st.session_state.X_train, st.session_state.y_train = X_all[:split], y_all[:split]
-                st.session_state.X_test, st.session_state.y_test = X_all[split:], y_all[split:]
-                st.success(f"Dataset dimuat. Bradikardia: {len(X_bradi)} | Takikardia: {len(X_taki)} | Training: {len(st.session_state.X_train)} sampel.")
+                    idx = np.random.permutation(len(X_all))
+                    X_all, y_all = X_all[idx], y_all[idx]
+                    split = max(1, int(len(X_all) * (1 - test_ratio_csv)))
+
+                    st.session_state.X_train, st.session_state.y_train = X_all[:split], y_all[:split]
+                    st.session_state.X_test, st.session_state.y_test = X_all[split:], y_all[split:]
+                    st.success(f"Dataset dimuat. Bradikardia: {len(X_bradi)} segmen | Takikardia: {len(X_taki)} segmen | Training: {len(st.session_state.X_train)} | Testing: {len(st.session_state.X_test)}.")
 
     if st.session_state.X_train is not None:
         st.divider()
@@ -649,13 +708,14 @@ with tab1:
         idx_t = np.where(st.session_state.y_train[:, 1] == 1.0)[0]
 
         fig, axes = plt.subplots(1, 2, figsize=(12, 3.0))
-        t_axis = np.arange(seq_len) / fs
         if len(idx_b) > 0:
-            axes[0].plot(t_axis, st.session_state.X_train[idx_b[0]], color="#0F4C81", linewidth=1.2)
+            sig_b = st.session_state.X_train[idx_b[0]]
+            axes[0].plot(np.arange(len(sig_b)) / fs, sig_b, color="#0F4C81", linewidth=1.2)
             axes[0].set_title("Sampel Bradikardia (RR Renggang, < 60 BPM)")
             axes[0].set_xlabel("Waktu (detik)"); axes[0].set_ylabel("Amplitudo (mV)"); axes[0].grid(True)
         if len(idx_t) > 0:
-            axes[1].plot(t_axis, st.session_state.X_train[idx_t[0]], color="#991B1B", linewidth=1.2)
+            sig_t = st.session_state.X_train[idx_t[0]]
+            axes[1].plot(np.arange(len(sig_t)) / fs, sig_t, color="#991B1B", linewidth=1.2)
             axes[1].set_title("Sampel Takikardia (RR Rapat, > 100 BPM)")
             axes[1].set_xlabel("Waktu (detik)"); axes[1].grid(True)
         plt.tight_layout()
@@ -670,7 +730,7 @@ with tab2:
 
         if st.button("Mulai Training", type="primary"):
             model = CNNLSTMFromScratch(
-                seq_len=seq_len, num_filters=num_filters, kernel_size=kernel_size,
+                seq_len=len(st.session_state.X_train[0]), num_filters=num_filters, kernel_size=kernel_size,
                 conv_stride=2, pool_size=10, lstm_hidden=lstm_hidden,
                 num_classes=2, alpha=alpha
             )
@@ -769,7 +829,7 @@ with tab3:
                 key=f"test_file_{st.session_state.reset_counter}"
             )
             if up_test is not None:
-                sigs = load_signal_file(up_test, target_len=seq_len)
+                sigs = load_signal_file(up_test, target_len=seq_len, target_fs=fs)
                 if len(sigs) > 0:
                     test_signal = sigs[0]
         else:
