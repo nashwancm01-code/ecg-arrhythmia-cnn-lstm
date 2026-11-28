@@ -4,22 +4,188 @@ import pandas as pd
 import matplotlib.pyplot as plt
 
 # ==============================================================================
-# KONFIGURASI HALAMAN STREAMLIT
+# KONFIGURASI HALAMAN & STYLING MINIMALIS 
 # ==============================================================================
 st.set_page_config(
-    page_title="Deteksi Aritmia (CNN-LSTM From Scratch)",
-    page_icon="🫀",
-    layout="wide"
+    page_title="ECG Arrhythmia Classifier | 1D CNN-LSTM",
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
 
+st.markdown("""
+<style>
+    /* Font & warna dasar */
+    html, body, [class*="css"] {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        color: #1E293B;
+    }
+
+    /* Ruang atas halaman agar lebih proporsional */
+    .block-container {
+        padding-top: 2.2rem;
+        padding-bottom: 3rem;
+        max-width: 1180px;
+    }
+
+    /* Header utama */
+    .main-title {
+        font-size: 2.0rem;
+        font-weight: 700;
+        color: #0F172A;
+        letter-spacing: -0.025em;
+        margin-bottom: 0.25rem;
+        line-height: 1.2;
+    }
+    .main-subtitle {
+        font-size: 0.95rem;
+        color: #64748B;
+        margin-bottom: 1.8rem;
+        font-weight: 400;
+    }
+
+    /* Styling Sidebar */
+    section[data-testid="stSidebar"] {
+        background-color: #F8FAFC;
+        border-right: 1px solid #E2E8F0;
+    }
+    .sidebar-section-title {
+        font-size: 0.78rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #64748B;
+        margin-top: 1.2rem;
+        margin-bottom: 0.5rem;
+    }
+
+    /* Styling Tabs */
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 2rem;
+        border-bottom: 1px solid #E2E8F0;
+    }
+    .stTabs [data-baseweb="tab"] {
+        height: 46px;
+        padding-left: 0;
+        padding-right: 0;
+        font-size: 0.95rem;
+        font-weight: 500;
+        color: #64748B;
+        background-color: transparent;
+    }
+    .stTabs [aria-selected="true"] {
+        color: #0F172A !important;
+        font-weight: 600 !important;
+        border-bottom-color: #0F172A !important;
+    }
+
+    /* Tombol Primary yang elegan (Deep Slate) */
+    .stButton > button[kind="primary"] {
+        background-color: #0F172A;
+        color: #FFFFFF;
+        border: none;
+        border-radius: 6px;
+        padding: 0.55rem 1.4rem;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+        transition: all 0.15s ease;
+    }
+    .stButton > button[kind="primary"]:hover {
+        background-color: #334155;
+        color: #FFFFFF;
+    }
+
+    /* Kartu Metrik */
+    div[data-testid="stMetric"] {
+        background-color: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 8px;
+        padding: 1rem 1.15rem;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    }
+    div[data-testid="stMetricLabel"] {
+        font-size: 0.8rem;
+        color: #64748B;
+        font-weight: 500;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }
+    div[data-testid="stMetricValue"] {
+        font-size: 1.55rem;
+        color: #0F172A;
+        font-weight: 700;
+    }
+
+    /* Kotak Memo Diagnosis */
+    .memo-card {
+        background-color: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        border-left: 4px solid #0F172A;
+        border-radius: 8px;
+        padding: 1.4rem 1.6rem;
+        margin-top: 1rem;
+    }
+    .memo-header {
+        font-size: 0.82rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #475569;
+        margin-bottom: 1rem;
+        border-bottom: 1px solid #E2E8F0;
+        padding-bottom: 0.5rem;
+    }
+    .memo-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.92rem;
+    }
+    .memo-table td {
+        padding: 0.45rem 0;
+        border-bottom: 1px solid #F1F5F9;
+    }
+    .memo-table tr:last-child td {
+        border-bottom: none;
+    }
+    .memo-key {
+        color: #64748B;
+        width: 42%;
+        font-weight: 500;
+    }
+    .memo-val {
+        color: #0F172A;
+        font-weight: 600;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+# Pengaturan tema Matplotlib agar serasi dengan UI minimalis
+plt.rcParams.update({
+    "axes.edgecolor": "#CBD5E1",
+    "axes.linewidth": 0.8,
+    "axes.spines.top": False,
+    "axes.spines.right": False,
+    "axes.titlesize": 10.5,
+    "axes.titleweight": "semibold",
+    "axes.titlecolor": "#0F172A",
+    "axes.labelsize": 9,
+    "axes.labelcolor": "#475569",
+    "xtick.color": "#64748B",
+    "ytick.color": "#64748B",
+    "xtick.labelsize": 8.5,
+    "ytick.labelsize": 8.5,
+    "grid.color": "#E2E8F0",
+    "grid.linestyle": "--",
+    "grid.linewidth": 0.6,
+})
+
+
 # ==============================================================================
-# BAGIAN 1: FUNGSI AKTIVASI & TURUNANNYA (SESUAI MATERI 2 & SLP PAK FAUZAN)
+# BAGIAN 1: FUNGSI AKTIVASI & TURUNANNYA 
 # ==============================================================================
 def binary_sigmoid(v, alpha=1.0):
     """
     Binary Sigmoid Function (Materi 2 Slide 12 & SLP):
     y = 1 / (1 + exp(-alpha * v))
-    np.clip digunakan untuk mencegah overflow pada perhitungan eksponensial.
     """
     v_clipped = np.clip(alpha * v, -50.0, 50.0)
     return 1.0 / (1.0 + np.exp(-v_clipped))
@@ -65,8 +231,6 @@ def d_relu(v):
 def generate_ecg_signal(bpm, duration=5.0, fs=100, noise_level=0.05):
     """
     Membuat sinyal ECG sintetis realistis (gelombang P-QRS-T) berdasarkan BPM.
-    Berguna jika ingin langsung mencoba training dengan jumlah data banyak
-    (mencegah overfitting sesuai arahan dosen) sebelum upload CSV asli.
     """
     n_samples = int(duration * fs)
     t = np.linspace(0, duration, n_samples)
@@ -74,26 +238,20 @@ def generate_ecg_signal(bpm, duration=5.0, fs=100, noise_level=0.05):
 
     # Interval RR dalam detik = 60 / BPM
     rr_interval = 60.0 / bpm
-    # Posisi awal puncak R dibuat sedikit acak agar variasi data realistis
     r_pos = np.random.uniform(0.15, min(0.5, rr_interval * 0.8))
 
     while r_pos < duration - 0.1:
-        # Gelombang P (depolarisasi atrium)
+        # Gelombang P, Q, R, S, T
         signal += 0.15 * np.exp(-((t - (r_pos - 0.14)) ** 2) / (2 * 0.025 ** 2))
-        # Gelombang Q
         signal -= 0.15 * np.exp(-((t - (r_pos - 0.03)) ** 2) / (2 * 0.010 ** 2))
-        # Gelombang R (puncak utama kompleks QRS)
         signal += 1.20 * np.exp(-((t - r_pos) ** 2) / (2 * 0.012 ** 2))
-        # Gelombang S
         signal -= 0.25 * np.exp(-((t - (r_pos + 0.03)) ** 2) / (2 * 0.012 ** 2))
-        # Gelombang T (repolarisasi ventrikel)
         signal += 0.30 * np.exp(-((t - (r_pos + 0.20)) ** 2) / (2 * 0.045 ** 2))
 
-        # Tambah sedikit variabilitas alami (HRV) pada interval RR berikutnya
+        # Variabilitas alami (HRV) pada interval RR berikutnya
         jitter = np.random.normal(0, 0.02 * rr_interval)
         r_pos += max(0.25, rr_interval + jitter)
 
-    # Tambah noise baseline & sensor
     signal += np.random.normal(0, noise_level, n_samples)
     return signal
 
@@ -103,22 +261,20 @@ def detect_r_peaks_manual(signal, fs=100):
     Menghitung rata-rata interval RR dan estimasi Heart Rate (BPM).
     """
     sig_norm = (signal - np.mean(signal)) / (np.std(signal) + 1e-8)
-    threshold = 1.5  # Ambang batas z-score untuk mendeteksi puncak R yang tajam
-    min_dist = int(0.25 * fs)  # Periode refrakter minimum (0.25 detik = maks 240 BPM)
+    threshold = 1.5
+    min_dist = int(0.25 * fs)
 
     peaks = []
     for i in range(1, len(sig_norm) - 1):
-        # Cek apakah titik i adalah maksimum lokal dan di atas threshold
         if sig_norm[i] > threshold and sig_norm[i] > sig_norm[i - 1] and sig_norm[i] >= sig_norm[i + 1]:
             if len(peaks) == 0 or (i - peaks[-1]) >= min_dist:
                 peaks.append(i)
             elif sig_norm[i] > sig_norm[peaks[-1]]:
-                # Jika terlalu dekat, ambil puncak yang lebih tinggi
                 peaks[-1] = i
 
     peaks = np.array(peaks, dtype=int)
     if len(peaks) >= 2:
-        rr_intervals = np.diff(peaks) / float(fs)  # dalam detik
+        rr_intervals = np.diff(peaks) / float(fs)
         mean_rr = float(np.mean(rr_intervals))
         est_bpm = 60.0 / mean_rr if mean_rr > 0 else 0.0
     else:
@@ -137,10 +293,6 @@ class CNNLSTMFromScratch:
                  pool_size=10, lstm_hidden=8, num_classes=2, alpha=1.0, seed=42):
         """
         Inisialisasi arsitektur hybrid 1D CNN + LSTM + Output Layer (MLP).
-        - 1D CNN: Ekstraksi bentuk gelombang & puncak QRS lokal.
-        - Max Pooling: Mereduksi dimensi menjadi urutan waktu (time steps).
-        - LSTM: Mengingat pola berulang / jarak temporal antar gelombang.
-        - Output Layer: Klasifikasi 2 kelas ([1, 0] = Bradikardia, [0, 1] = Takikardia).
         """
         np.random.seed(seed)
         self.seq_len = seq_len
@@ -152,18 +304,16 @@ class CNNLSTMFromScratch:
         self.num_classes = num_classes
         self.alpha = alpha
 
-        # --- 1. Inisialisasi Bobot & Bias 1D CNN (nilai random kecil, Materi 4 Slide 16) ---
+        # 1. Inisialisasi Bobot & Bias 1D CNN (nilai random kecil, Materi 4 Slide 16)
         self.W_conv = np.random.uniform(-0.3, 0.3, (num_filters, kernel_size))
         self.th_conv = np.zeros(num_filters)
 
-        # --- 2. Inisialisasi Bobot & Bias LSTM ---
-        # Input ke setiap gerbang LSTM adalah gabungan [h_{t-1}, x_t] berukuran (H + num_filters)
+        # 2. Inisialisasi Bobot & Bias LSTM
         concat_dim = self.H + self.num_filters
-        scale = 0.5 / np.sqrt(concat_dim)  # Heuristik inisialisasi bobot kecil
+        scale = 0.5 / np.sqrt(concat_dim)
 
-        # Forget gate (f), Input gate (i), Candidate cell (c), Output gate (o)
         self.Wf = np.random.uniform(-scale, scale, (self.H, concat_dim))
-        self.bf = np.ones(self.H) * 0.5  # Bias forget gate positif agar awal mudah mengingat
+        self.bf = np.ones(self.H) * 0.5
 
         self.Wi = np.random.uniform(-scale, scale, (self.H, concat_dim))
         self.bi = np.zeros(self.H)
@@ -174,11 +324,11 @@ class CNNLSTMFromScratch:
         self.Wo = np.random.uniform(-scale, scale, (self.H, concat_dim))
         self.bo = np.zeros(self.H)
 
-        # --- 3. Inisialisasi Bobot & Threshold Output Layer (seperti Layer 3 di MLP.pdf) ---
+        # 3. Inisialisasi Bobot & Threshold Output Layer (seperti Layer 3 di MLP.pdf)
         self.W_out = np.random.uniform(-0.5, 0.5, (num_classes, self.H))
         self.th_out = np.zeros(num_classes)
 
-        # Variabel penyimpan perubahan bobot sebelumnya untuk Momentum Updating (Materi 4 Slide 17)
+        # Buffer untuk Momentum Updating (Materi 4 Slide 17)
         self._init_momentum_buffers()
 
     def _init_momentum_buffers(self):
@@ -195,27 +345,21 @@ class CNNLSTMFromScratch:
     # FORWARD PASS (FEEDFORWARD)
     # --------------------------------------------------------------------------
     def forward(self, x_raw):
-        """
-        Menjalankan aliran maju (Feedforward) dari sinyal ECG mentah hingga prediksi output.
-        Mengembalikan output y3 dan cache nilai antara untuk keperluan Backpropagation & Memo.
-        """
-        # Normalisasi Z-score sinyal input agar tidak saturasi di fungsi aktivasi
+        # Normalisasi Z-score sinyal input
         x = (x_raw - np.mean(x_raw)) / (np.std(x_raw) + 1e-8)
 
-        # === TAHAP 1: 1D CONVOLUTION (Ekstraksi Fitur Gelombang ECG) ===
+        # TAHAP 1: 1D CONVOLUTION (Ekstraksi Fitur Gelombang ECG)
         conv_len = (len(x) - self.kernel_size) // self.conv_stride + 1
         conv_pre = np.zeros((conv_len, self.num_filters))
 
-        # Operasi konvolusi 1D manual (dot product kernel pada tiap jendela sinyal)
         for i in range(conv_len):
             start = i * self.conv_stride
             window = x[start:start + self.kernel_size]
-            # v = sum(w * x) + th
             conv_pre[i] = self.W_conv @ window + self.th_conv
 
-        conv_act = relu(conv_pre)  # Aktivasi ReLU
+        conv_act = relu(conv_pre)
 
-        # === TAHAP 2: 1D MAX POOLING (Downsampling ke Time Steps untuk LSTM) ===
+        # TAHAP 2: 1D MAX POOLING (Downsampling ke Time Steps)
         T = conv_len // self.pool_size
         pooled = np.zeros((T, self.num_filters))
         pool_argmax = np.zeros((T, self.num_filters), dtype=int)
@@ -223,32 +367,25 @@ class CNNLSTMFromScratch:
         for t in range(T):
             start = t * self.pool_size
             end = start + self.pool_size
-            seg = conv_act[start:end]  # shape: (pool_size, num_filters)
+            seg = conv_act[start:end]
             idx_max = np.argmax(seg, axis=0)
             pool_argmax[t] = start + idx_max
             pooled[t] = seg[idx_max, np.arange(self.num_filters)]
 
-        # === TAHAP 3: LSTM (Memori Temporal / Recurrent NN dengan delay z^-1) ===
+        # TAHAP 3: LSTM (Memori Temporal / Recurrent NN dengan delay z^-1)
         h_prev = np.zeros(self.H)
         c_prev = np.zeros(self.H)
         lstm_cache = []
 
         for t in range(T):
             xt = pooled[t]
-            # Gabungkan hidden state masa lalu h_{t-1} dengan input sekarang x_t
             concat = np.concatenate([h_prev, xt])
 
-            # 1. Forget Gate: menentukan informasi masa lalu mana yang dilupakan/diingat
             f_t = binary_sigmoid(self.Wf @ concat + self.bf, self.alpha)
-            # 2. Input Gate: menentukan informasi baru mana yang disimpan
             i_t = binary_sigmoid(self.Wi @ concat + self.bi, self.alpha)
-            # 3. Candidate Cell State: kandidat nilai memori baru (Bipolar Sigmoid / Tanh)
             c_tilde = bipolar_sigmoid(self.Wc @ concat + self.bc, self.alpha)
-            # 4. Update Cell State (Memori Jangka Panjang)
             c_t = f_t * c_prev + i_t * c_tilde
-            # 5. Output Gate: menentukan bagian memori yang dikeluarkan ke hidden state
             o_t = binary_sigmoid(self.Wo @ concat + self.bo, self.alpha)
-            # 6. Update Hidden State (Memori Jangka Pendek)
             tanh_c = bipolar_sigmoid(c_t, self.alpha)
             h_t = o_t * tanh_c
 
@@ -259,7 +396,7 @@ class CNNLSTMFromScratch:
             })
             h_prev, c_prev = h_t, c_t
 
-        # === TAHAP 4: OUTPUT LAYER (Klasifikasi Akhir seperti Layer 3 MLP.pdf) ===
+        # TAHAP 4: OUTPUT LAYER (Klasifikasi Akhir seperti Layer 3 MLP.pdf)
         h_last = h_prev
         v_out = self.W_out @ h_last + self.th_out
         y_out = binary_sigmoid(v_out, self.alpha)
@@ -277,30 +414,23 @@ class CNNLSTMFromScratch:
     # BACKWARD PASS (BACKPROPAGATION & BPTT) + UPDATE BOBOT
     # --------------------------------------------------------------------------
     def backward_and_update(self, d_target, cache, miu, momentum=0.0):
-        """
-        Menghitung Error MSE dan Delta Error mundur (Backpropagation) dari Output Layer
-        -> LSTM (Backpropagation Through Time / BPTT) -> MaxPool -> 1D CNN.
-        Menggunakan konvensi tanda positif sesuai PPT Pak Fauzan: w_baru = w_lama + miu * delta * x
-        """
         y_out = cache["y_out"]
         g_out = cache["g_out"]
         h_last = cache["h_last"]
 
-        # === 1. Hitung Error Sesaat (MSE sesuai Materi 4 Slide 9 & MLP.pdf) ===
-        # E = 0.5 * sum((d - y)^2)
+        # 1. Hitung Error Sesaat: E = 0.5 * sum((d - y)^2)
         er = d_target - y_out
         mse_sample = 0.5 * np.sum(er ** 2)
 
-        # === 2. Delta Error Output Layer (delta = (d - y) * g(v)) ===
+        # 2. Delta Error Output Layer: delta = (d - y) * g(v)
         delta_out = er * g_out
         dW_out = np.outer(delta_out, h_last)
         dth_out = delta_out
 
-        # Gradien yang diteruskan mundur ke hidden state terakhir LSTM
         dh_next = self.W_out.T @ delta_out
         dc_next = np.zeros(self.H)
 
-        # === 3. Backpropagation Through Time (BPTT) pada LSTM ===
+        # 3. Backpropagation Through Time (BPTT) pada LSTM
         lstm_cache = cache["lstm_cache"]
         T = len(lstm_cache)
 
@@ -308,10 +438,8 @@ class CNNLSTMFromScratch:
         dWi = np.zeros_like(self.Wi); dbi = np.zeros_like(self.bi)
         dWc = np.zeros_like(self.Wc); dbc = np.zeros_like(self.bc)
         dWo = np.zeros_like(self.Wo); dbo = np.zeros_like(self.bo)
-
         d_pooled = np.zeros_like(cache["pooled"])
 
-        # Loop mundur dari waktu t = T-1 sampai t = 0
         for t in reversed(range(T)):
             st_t = lstm_cache[t]
             concat = st_t["concat"]
@@ -319,40 +447,33 @@ class CNNLSTMFromScratch:
             f_t, i_t, c_tilde, o_t = st_t["f_t"], st_t["i_t"], st_t["c_tilde"], st_t["o_t"]
             tanh_c = st_t["tanh_c"]
 
-            # Delta Output Gate
             do = dh_next * tanh_c
             delta_o = do * d_binary_sigmoid(o_t, self.alpha)
 
-            # Delta Cell State (akumulasi dari h_t dan dari c_{t+1})
             dc_total = dc_next + dh_next * o_t * d_bipolar_sigmoid(tanh_c, self.alpha)
-
-            # Delta Forget Gate, Input Gate, dan Candidate Cell
             delta_f = (dc_total * c_prev) * d_binary_sigmoid(f_t, self.alpha)
             delta_i = (dc_total * c_tilde) * d_binary_sigmoid(i_t, self.alpha)
             delta_c = (dc_total * i_t) * d_bipolar_sigmoid(c_tilde, self.alpha)
 
-            # Akumulasi gradien bobot dan bias LSTM
             dWf += np.outer(delta_f, concat); dbf += delta_f
             dWi += np.outer(delta_i, concat); dbi += delta_i
             dWc += np.outer(delta_c, concat); dbc += delta_c
             dWo += np.outer(delta_o, concat); dbo += delta_o
 
-            # Teruskan delta mundur ke concat = [h_{t-1}, x_t]
             d_concat = (self.Wf.T @ delta_f + self.Wi.T @ delta_i +
                         self.Wc.T @ delta_c + self.Wo.T @ delta_o)
             dh_next = d_concat[:self.H]
             d_pooled[t] = d_concat[self.H:]
             dc_next = dc_total * f_t
 
-        # === 4. Backprop melalui Max Pooling 1D ===
-        # Gradien hanya diteruskan ke indeks elemen maksimum saat forward
+        # 4. Backprop melalui Max Pooling 1D
         d_conv_act = np.zeros_like(cache["conv_act"])
         pool_argmax = cache["pool_argmax"]
         for t in range(T):
             for f in range(self.num_filters):
                 d_conv_act[pool_argmax[t, f], f] += d_pooled[t, f]
 
-        # === 5. Backprop melalui ReLU & 1D Convolution ===
+        # 5. Backprop melalui ReLU & 1D Convolution
         d_conv_pre = d_conv_act * d_relu(cache["conv_pre"])
         dW_conv = np.zeros_like(self.W_conv)
         dth_conv = np.sum(d_conv_pre, axis=0)
@@ -363,15 +484,13 @@ class CNNLSTMFromScratch:
             window = x_norm[start:start + self.kernel_size]
             dW_conv += np.outer(d_conv_pre[i], window)
 
-        # Clipping gradien agar training LSTM tetap stabil (mencegah exploding gradient)
+        # Clipping gradien untuk stabilitas numerik
         clip_val = 5.0
         grads = [dW_out, dth_out, dWf, dbf, dWi, dbi, dWc, dbc, dWo, dbo, dW_conv, dth_conv]
         grads = [np.clip(g, -clip_val, clip_val) for g in grads]
         dW_out, dth_out, dWf, dbf, dWi, dbi, dWc, dbc, dWo, dbo, dW_conv, dth_conv = grads
 
-        # === 6. Update Bobot & Threshold dengan Momentum (Materi 4 Slide 17) ===
-        # Delta_w(k+1) = miu * grad + momentum * Delta_w(k)
-        # w(k+1) = w(k) + Delta_w(k+1)
+        # 6. Update Bobot & Threshold dengan Momentum (Materi 4 Slide 17)
         def apply_update(param, grad, vel):
             vel[:] = miu * grad + momentum * vel
             param += vel
@@ -389,35 +508,34 @@ class CNNLSTMFromScratch:
 
 
 # ==============================================================================
-# BAGIAN 4: UTILITAS BACA CSV & ANALISIS MEMO DIAGNOSIS
+# BAGIAN 4: UTILITAS BACA FILE (CSV / TXT) & ANALISIS MEMO DIAGNOSIS
 # ==============================================================================
-def load_csv_signals(uploaded_file, target_len=500):
+def load_signal_file(uploaded_file, target_len=500):
     """
-    Membaca file CSV dataset ECG.
-    Mendukung format:
-    - Banyak baris (tiap baris = 1 rekaman sinyal ECG, kolom = titik sampel waktu)
-    - 1 kolom panjang (1 rekaman ECG utuh yang dipotong per segmen target_len)
+    Membaca file dataset ECG (.csv atau .txt) dengan deteksi pemisah otomatis
+    (koma, tab, atau spasi).
     """
-    df = pd.read_csv(uploaded_file, header=None)
-    # Ambil hanya data numerik
-    df_num = df.apply(pd.to_numeric, errors='coerce').dropna(how='all').dropna(axis=1, how='all')
+    try:
+        df = pd.read_csv(uploaded_file, header=None, sep=None, engine="python")
+    except Exception:
+        uploaded_file.seek(0)
+        df = pd.read_csv(uploaded_file, header=None, delim_whitespace=True)
+
+    df_num = df.apply(pd.to_numeric, errors="coerce").dropna(how="all").dropna(axis=1, how="all")
     arr = df_num.values
 
     signals = []
     if arr.shape[1] == 1 or arr.shape[0] == 1:
-        # Format 1D panjang -> potong menjadi segmen-segmen sepanjang target_len
         flat = arr.flatten()
         flat = flat[~np.isnan(flat)]
         n_seg = len(flat) // target_len
         for i in range(n_seg):
             signals.append(flat[i * target_len:(i + 1) * target_len])
         if n_seg == 0 and len(flat) > 20:
-            # Interpolasi ke target_len jika lebih pendek
             x_old = np.linspace(0, 1, len(flat))
             x_new = np.linspace(0, 1, target_len)
             signals.append(np.interp(x_new, x_old, flat))
     else:
-        # Format 2D (tiap baris = 1 sampel sinyal ECG)
         for row in arr:
             row_clean = row[~np.isnan(row)]
             if len(row_clean) == target_len:
@@ -430,30 +548,20 @@ def load_csv_signals(uploaded_file, target_len=500):
 
 def build_diagnosis_memo(signal, model, fs=100):
     """
-    Menghasilkan indeks-indeks pendukung diagnosis untuk panel Memo (sesuai ide kelompok):
-    - Indeks segmen terdeteksi Takikardia / Bradikardia
-    - Interval RR rata-rata
-    - Estimasi Heart Rate (BPM)
-    - Tingkat kepercayaan diri CNN-LSTM (%)
-    - Tingkat temporal memori LSTM (Konsisten Tinggi / Stabil / Fluktuatif)
+    Menghasilkan indeks pendukung diagnosis untuk panel Memo.
     """
     y_out, cache = model.forward(signal)
-    pred_idx = int(np.argmax(y_out))  # 0 = Bradikardia, 1 = Takikardia
-    pred_label = "TAKIKARDIA" if pred_idx == 1 else "BRADIKARDIA"
+    pred_idx = int(np.argmax(y_out))
+    pred_label = "Takikardia" if pred_idx == 1 else "Bradikardia"
 
-    # Tingkat kepercayaan diri (persentase)
     conf_pct = (y_out[pred_idx] / (np.sum(y_out) + 1e-8)) * 100.0
-
-    # Deteksi R-Peak & RR interval
     peaks, rr_intervals, mean_rr, est_bpm = detect_r_peaks_manual(signal, fs=fs)
 
-    # Identifikasi indeks sampel dengan aktivitas CNN tertinggi (segmen deteksi utama)
     conv_energy = np.mean(cache["conv_act"], axis=1)
     top_conv_idx = int(np.argmax(conv_energy))
     sample_idx_start = top_conv_idx * model.conv_stride
     sample_idx_end = min(len(signal) - 1, sample_idx_start + model.kernel_size * 5)
 
-    # Analisis Temporal Memori LSTM dari Forget Gate & stabilitas Cell State
     f_gates = np.array([step["f_t"] for step in cache["lstm_cache"]])
     c_states = np.array([step["c_t"] for step in cache["lstm_cache"]])
     mean_forget = float(np.mean(f_gates))
@@ -464,7 +572,7 @@ def build_diagnosis_memo(signal, model, fs=100):
     elif mean_forget >= 0.45:
         lstm_memory_status = "Stabil"
     else:
-        lstm_memory_status = "Fluktuatif / Berubah Cepat"
+        lstm_memory_status = "Fluktuatif"
 
     return {
         "label": pred_label,
@@ -482,12 +590,15 @@ def build_diagnosis_memo(signal, model, fs=100):
 
 
 # ==============================================================================
-# BAGIAN 5: ANTARMUKA PENGGUNA (UI / GUI STREAMLIT)
+# BAGIAN 5: ANTARMUKA PENGGUNA MINIMALIS (STREAMLIT UI)
 # ==============================================================================
-st.title("🫀 Klasifikasi Aritmia ECG: Takikardia vs Bradikardia")
-st.caption("Implementasi Hybrid 1D CNN - LSTM *From Scratch* (Python + NumPy) | Project ETS Dasar Sistem Cerdas")
+st.markdown('<div class="main-title">Klasifikasi Aritmia ECG: Takikardia & Bradikardia</div>', unsafe_allow_html=True)
+st.markdown(
+    '<div class="main-subtitle">Implementasi Hybrid 1D CNN-LSTM From Scratch (Python & NumPy) &mdash; Project ETS Dasar Sistem Cerdas</div>',
+    unsafe_allow_html=True
+)
 
-# Inisialisasi Session State agar dataset dan model tidak hilang saat pindah tab
+# Inisialisasi Session State
 if "X_train" not in st.session_state:
     st.session_state.X_train = None
     st.session_state.y_train = None
@@ -499,82 +610,80 @@ if "mse_history" not in st.session_state:
     st.session_state.mse_history = []
     st.session_state.miu_history = []
 
-# Sidebar untuk Pengaturan Parameter (mengadopsi gaya GUI di PPT Materi 4)
+# Sidebar Pengaturan Parameter
 with st.sidebar:
-    st.header("⚙️ Parameter Jaringan")
+    st.markdown("### Parameter Jaringan")
     fs = st.number_input("Frekuensi Sampling ECG (Hz)", min_value=50, max_value=500, value=100, step=10)
-    seq_len = int(5 * fs)  # 5 detik per sampel sinyal
+    seq_len = int(5 * fs)
 
-    st.subheader("Arsitektur CNN-LSTM")
+    st.markdown('<div class="sidebar-section-title">Arsitektur CNN-LSTM</div>', unsafe_allow_html=True)
     num_filters = st.slider("Jumlah Filter CNN", 2, 8, 4)
     kernel_size = st.slider("Ukuran Kernel CNN", 3, 15, 7, step=2)
     lstm_hidden = st.slider("Hidden Unit LSTM", 4, 16, 8)
 
-    st.subheader("Parameter Training (Materi 2 & 4)")
+    st.markdown('<div class="sidebar-section-title">Parameter Training</div>', unsafe_allow_html=True)
     miu_0 = st.number_input("Learning Rate Awal (μ₀)", min_value=0.001, max_value=1.0, value=0.05, format="%.3f")
-    use_adaptive_miu = st.checkbox("Aktifkan μ(k) Updating (Search-Then-Converge)", value=True)
+    use_adaptive_miu = st.checkbox("Adaptive μ(k) (Search-Then-Converge)", value=True)
     tau = st.number_input("Konstanta Tau (τ)", min_value=10.0, max_value=10000.0, value=100.0, step=10.0)
     alpha = st.number_input("Slope Factor Sigmoid (α)", min_value=0.1, max_value=5.0, value=1.0, step=0.1)
     momentum = st.slider("Momentum (α_mom)", 0.0, 0.9, 0.2, step=0.05)
     epsilon = st.number_input("Error Limit / Epsilon (ε)", min_value=0.0001, max_value=0.5, value=0.01, format="%.4f")
     max_epochs = st.slider("Maksimum Epoch", 10, 200, 40, step=5)
 
-# Pembagian 3 Tab Utama: Input Dataset -> Training -> Testing & Memo
-tab1, tab2, tab3 = st.tabs(["📂 1. Input Dataset", "🧠 2. Training Model", "🩺 3. Testing & Memo Diagnosis"])
+# Tiga Tab Utama
+tab1, tab2, tab3 = st.tabs(["01  Input Dataset", "02  Training Model", "03  Testing & Memo Diagnosis"])
 
 # ------------------------------------------------------------------------------
-# TAB 1: INPUT DATASET (UPLOAD CSV TERPISAH ATAU GENERATE DATA BESAR)
+# TAB 1: INPUT DATASET
 # ------------------------------------------------------------------------------
 with tab1:
-    st.subheader("Persiapan Database Takikardia & Bradikardia")
+    st.markdown("#### Persiapan Database Sinyal ECG")
     sumber_data = st.radio(
-        "Pilih Sumber Dataset:",
-        ["Generate Dataset ECG Sintetis (Cepat & Siap Uji)", "Upload File CSV Terpisah (Takikardia & Bradikardia)"],
+        "Sumber Dataset",
+        ["Generate Dataset Sintetis", "Upload File Terpisah (.csv / .txt)"],
         horizontal=True
     )
 
-    if sumber_data == "Generate Dataset ECG Sintetis (Cepat & Siap Uji)":
+    if sumber_data == "Generate Dataset Sintetis":
         col1, col2 = st.columns(2)
         with col1:
-            n_per_class = st.slider("Jumlah Sampel per Kelas (disarankan ≥ 40 agar tidak overfitting)", 20, 150, 50, step=10)
+            n_per_class = st.slider("Jumlah Sampel per Kelas (disarankan ≥ 40)", 20, 150, 50, step=10)
         with col2:
             test_ratio = st.slider("Persentase Data Testing (%)", 10, 40, 20, step=5) / 100.0
 
-        if st.button("🔄 Generate Dataset ECG", type="primary"):
+        if st.button("Generate Dataset ECG", type="primary"):
             X_bradi = np.array([generate_ecg_signal(np.random.uniform(40, 58), duration=5.0, fs=fs) for _ in range(n_per_class)])
             X_taki = np.array([generate_ecg_signal(np.random.uniform(105, 145), duration=5.0, fs=fs) for _ in range(n_per_class)])
 
-            # Desired Output (d) format one-hot seperti MLP.pdf:
-            # Bradikardia = [1, 0], Takikardia = [0, 1]
+            # Desired Output: Bradikardia = [1, 0], Takikardia = [0, 1]
             y_bradi = np.tile([1.0, 0.0], (n_per_class, 1))
             y_taki = np.tile([0.0, 1.0], (n_per_class, 1))
 
             X_all = np.vstack([X_bradi, X_taki])
             y_all = np.vstack([y_bradi, y_taki])
 
-            # Acak urutan data (shuffle) dan bagi menjadi Training & Testing
             idx = np.random.permutation(len(X_all))
             X_all, y_all = X_all[idx], y_all[idx]
             split = int(len(X_all) * (1 - test_ratio))
 
             st.session_state.X_train, st.session_state.y_train = X_all[:split], y_all[:split]
             st.session_state.X_test, st.session_state.y_test = X_all[split:], y_all[split:]
-            st.success(f"Dataset berhasil dibuat! Training: {len(st.session_state.X_train)} sampel | Testing: {len(st.session_state.X_test)} sampel.")
+            st.success(f"Dataset siap digunakan. Training: {len(st.session_state.X_train)} sampel | Testing: {len(st.session_state.X_test)} sampel.")
 
     else:
-        st.info("Unggah file CSV terpisah untuk kelas Bradikardia dan Takikardia (tiap baris = 1 rekaman sinyal ECG, atau 1 kolom panjang).")
+        st.caption("Unggah file dataset secara terpisah untuk kelas Bradikardia dan Takikardia (format .csv atau .txt).")
         c1, c2 = st.columns(2)
         with c1:
-            file_bradi = st.file_uploader("Upload Database Bradikardia (.csv)", type=["csv"])
+            file_bradi = st.file_uploader("Database Bradikardia (.csv / .txt)", type=["csv", "txt"])
         with c2:
-            file_taki = st.file_uploader("Upload Database Takikardia (.csv)", type=["csv"])
+            file_taki = st.file_uploader("Database Takikardia (.csv / .txt)", type=["csv", "txt"])
 
         test_ratio_csv = st.slider("Persentase Split Testing (%)", 10, 40, 20, step=5) / 100.0
 
         if file_bradi is not None and file_taki is not None:
-            if st.button("📥 Muat & Proses Dataset CSV", type="primary"):
-                X_bradi = load_csv_signals(file_bradi, target_len=seq_len)
-                X_taki = load_csv_signals(file_taki, target_len=seq_len)
+            if st.button("Muat & Proses Dataset", type="primary"):
+                X_bradi = load_signal_file(file_bradi, target_len=seq_len)
+                X_taki = load_signal_file(file_taki, target_len=seq_len)
 
                 y_bradi = np.tile([1.0, 0.0], (len(X_bradi), 1))
                 y_taki = np.tile([0.0, 1.0], (len(X_taki), 1))
@@ -588,39 +697,38 @@ with tab1:
 
                 st.session_state.X_train, st.session_state.y_train = X_all[:split], y_all[:split]
                 st.session_state.X_test, st.session_state.y_test = X_all[split:], y_all[split:]
-                st.success(f"CSV berhasil dimuat! Bradikardia: {len(X_bradi)} | Takikardia: {len(X_taki)} | Total Train: {len(st.session_state.X_train)}")
+                st.success(f"Dataset dimuat. Bradikardia: {len(X_bradi)} | Takikardia: {len(X_taki)} | Training: {len(st.session_state.X_train)} sampel.")
 
-    # Preview sampel sinyal jika dataset sudah siap
     if st.session_state.X_train is not None:
-        st.markdown("---")
-        st.write("**Pratinjau Sampel Sinyal ECG (Bradikardia vs Takikardia):**")
+        st.divider()
+        st.markdown("**Pratinjau Sinyal ECG (Training Set)**")
         idx_b = np.where(st.session_state.y_train[:, 0] == 1.0)[0]
         idx_t = np.where(st.session_state.y_train[:, 1] == 1.0)[0]
 
-        fig, axes = plt.subplots(1, 2, figsize=(12, 3))
+        fig, axes = plt.subplots(1, 2, figsize=(12, 3.0))
         t_axis = np.arange(seq_len) / fs
         if len(idx_b) > 0:
-            axes[0].plot(t_axis, st.session_state.X_train[idx_b[0]], color="#1f77b4")
-            axes[0].set_title("Contoh Sinyal Bradikardia (RR Renggang, < 60 BPM)")
-            axes[0].set_xlabel("Waktu (detik)"); axes[0].set_ylabel("Amplitudo (mV)"); axes[0].grid(True, alpha=0.3)
+            axes[0].plot(t_axis, st.session_state.X_train[idx_b[0]], color="#0F4C81", linewidth=1.2)
+            axes[0].set_title("Sampel Bradikardia (RR Renggang, < 60 BPM)")
+            axes[0].set_xlabel("Waktu (detik)"); axes[0].set_ylabel("Amplitudo (mV)"); axes[0].grid(True)
         if len(idx_t) > 0:
-            axes[1].plot(t_axis, st.session_state.X_train[idx_t[0]], color="#d62728")
-            axes[1].set_title("Contoh Sinyal Takikardia (RR Rapat, > 100 BPM)")
-            axes[1].set_xlabel("Waktu (detik)"); axes[1].grid(True, alpha=0.3)
+            axes[1].plot(t_axis, st.session_state.X_train[idx_t[0]], color="#991B1B", linewidth=1.2)
+            axes[1].set_title("Sampel Takikardia (RR Rapat, > 100 BPM)")
+            axes[1].set_xlabel("Waktu (detik)"); axes[1].grid(True)
         plt.tight_layout()
         st.pyplot(fig)
 
 # ------------------------------------------------------------------------------
-# TAB 2: TRAINING MODEL (BACKPROPAGATION + GRAFIK MSE & MU(K))
+# TAB 2: TRAINING MODEL
 # ------------------------------------------------------------------------------
 with tab2:
-    st.subheader("Proses Learning / Training CNN-LSTM")
+    st.markdown("#### Proses Training Jaringan (Backpropagation & BPTT)")
     if st.session_state.X_train is None:
-        st.warning("Silakan buat atau upload dataset terlebih dahulu di Tab 1.")
+        st.info("Silakan siapkan dataset terlebih dahulu pada tab 01 Input Dataset.")
     else:
-        st.write(f"Data Training siap: **{len(st.session_state.X_train)} sampel** | Data Testing: **{len(st.session_state.X_test)} sampel**.")
+        st.caption(f"Data aktif: {len(st.session_state.X_train)} sampel Training | {len(st.session_state.X_test)} sampel Testing.")
 
-        if st.button("🚀 Mulai Training (Start)", type="primary"):
+        if st.button("Mulai Training", type="primary"):
             model = CNNLSTMFromScratch(
                 seq_len=seq_len, num_filters=num_filters, kernel_size=kernel_size,
                 conv_stride=2, pool_size=10, lstm_hidden=lstm_hidden,
@@ -636,11 +744,9 @@ with tab2:
             n_tr = len(X_tr)
 
             for epoch in range(1, max_epochs + 1):
-                # Hitung adaptive learning rate mu(k) (Materi 2 Slide 32 & Materi 4 Slide 20)
                 miu_k = miu_0 / (1.0 + epoch / tau) if use_adaptive_miu else miu_0
                 miu_history.append(miu_k)
 
-                # Acak urutan pola tiap epoch
                 perm = np.random.permutation(n_tr)
                 mse_total = 0.0
 
@@ -649,53 +755,52 @@ with tab2:
                     mse_q = model.backward_and_update(y_tr[q], cache, miu=miu_k, momentum=momentum)
                     mse_total += mse_q
 
-                # Rata-rata MSE per epoch
                 mse_avg = mse_total / n_tr
                 mse_history.append(mse_avg)
 
                 progress_bar.progress(epoch / max_epochs)
-                status_text.text(f"Epoch {epoch}/{max_epochs} | MSE: {mse_avg:.6f} | μ(k): {miu_k:.5f}")
+                status_text.caption(f"Epoch {epoch} / {max_epochs}  |  MSE: {mse_avg:.6f}  |  μ(k): {miu_k:.5f}")
 
-                # Cek konvergensi (MSE < epsilon, sesuai SLP & MLP.pdf)
                 if mse_avg < epsilon:
-                    status_text.text(f"Konvergen pada Epoch {epoch}! MSE ({mse_avg:.6f}) < ε ({epsilon})")
+                    status_text.caption(f"Konvergen pada Epoch {epoch} — MSE ({mse_avg:.6f}) < ε ({epsilon})")
                     progress_bar.progress(1.0)
                     break
 
             st.session_state.model = model
             st.session_state.mse_history = mse_history
             st.session_state.miu_history = miu_history
-            st.success("Training selesai! Bobot optimum telah tersimpan. Silakan lanjut ke Tab 3 untuk Testing.")
+            st.success("Training selesai. Bobot optimum tersimpan dan siap diuji pada tab 03 Testing & Memo Diagnosis.")
 
-        # Tampilkan Grafik Error (MSE) dan Grafik miu(k) seperti GUI PPT Materi 4 Slide 23
         if len(st.session_state.mse_history) > 0:
+            st.divider()
             col_g1, col_g2 = st.columns(2)
             with col_g1:
-                fig_mse, ax1 = plt.subplots(figsize=(6, 3.5))
-                ax1.plot(range(1, len(st.session_state.mse_history) + 1), st.session_state.mse_history, color="red", linewidth=2)
-                ax1.set_title("Grafik Error (MSE vs Epoch)")
-                ax1.set_xlabel("Epoch (k)"); ax1.set_ylabel("MSE")
-                ax1.grid(True, linestyle="--", alpha=0.5)
+                fig_mse, ax1 = plt.subplots(figsize=(6, 3.3))
+                ax1.plot(range(1, len(st.session_state.mse_history) + 1), st.session_state.mse_history, color="#0F172A", linewidth=1.8)
+                ax1.set_title("Kurva Konvergensi Error (MSE vs Epoch)")
+                ax1.set_xlabel("Epoch (k)"); ax1.set_ylabel("Mean Square Error")
+                ax1.grid(True)
+                plt.tight_layout()
                 st.pyplot(fig_mse)
             with col_g2:
-                fig_miu, ax2 = plt.subplots(figsize=(6, 3.5))
-                ax2.plot(range(1, len(st.session_state.miu_history) + 1), st.session_state.miu_history, color="blue", linewidth=2)
-                ax2.set_title("Grafik Adaptive Learning Rate μ(k)")
+                fig_miu, ax2 = plt.subplots(figsize=(6, 3.3))
+                ax2.plot(range(1, len(st.session_state.miu_history) + 1), st.session_state.miu_history, color="#0F4C81", linewidth=1.8)
+                ax2.set_title("Adaptive Learning Rate μ(k)")
                 ax2.set_xlabel("Epoch (k)"); ax2.set_ylabel("μ(k)")
-                ax2.grid(True, linestyle="--", alpha=0.5)
+                ax2.grid(True)
+                plt.tight_layout()
                 st.pyplot(fig_miu)
 
 # ------------------------------------------------------------------------------
 # TAB 3: TESTING & MEMO DIAGNOSIS
 # ------------------------------------------------------------------------------
 with tab3:
-    st.subheader("Evaluasi Model & Memo Diagnosis Pasien")
+    st.markdown("#### Evaluasi Model & Memo Diagnosis")
     if st.session_state.model is None:
-        st.warning("Model belum dilatih. Silakan jalankan Training di Tab 2 terlebih dahulu.")
+        st.info("Model belum dilatih. Jalankan proses training pada tab 02 Training Model terlebih dahulu.")
     else:
         model = st.session_state.model
 
-        # 1. Evaluasi Akurasi Keseluruhan pada Testing Set
         if st.session_state.X_test is not None and len(st.session_state.X_test) > 0:
             correct = 0
             for x_te, y_te in zip(st.session_state.X_test, st.session_state.y_test):
@@ -703,67 +808,72 @@ with tab3:
                 if np.argmax(y_pred) == np.argmax(y_te):
                     correct += 1
             acc = (correct / len(st.session_state.X_test)) * 100.0
-            st.metric("🎯 Akurasi Keseluruhan pada Testing Set", f"{acc:.2f}% ({correct}/{len(st.session_state.X_test)} benar)")
+            c_acc, _ = st.columns([1, 2])
+            c_acc.metric("Akurasi Testing Set", f"{acc:.1f}%", f"{correct} dari {len(st.session_state.X_test)} sampel benar", delta_color="off")
 
-        st.markdown("---")
-        st.write("**Uji Sinyal ECG Individual:**")
-        mode_uji = st.radio("Pilih Data Uji:", ["Pilih dari Testing Set", "Upload Sinyal ECG Baru (.csv)", "Simulasi Sinyal Cepat (Custom BPM)"], horizontal=True)
+        st.divider()
+        mode_uji = st.radio(
+            "Pilih Sinyal Uji",
+            ["Testing Set", "Upload File Baru (.csv / .txt)", "Simulasi Custom BPM"],
+            horizontal=True
+        )
 
         test_signal = None
         true_label_str = "Tidak diketahui (Data Baru)"
 
-        if mode_uji == "Pilih dari Testing Set" and st.session_state.X_test is not None:
-            idx_pilih = st.selectbox("Pilih Indeks Sampel Testing:", range(len(st.session_state.X_test)))
+        if mode_uji == "Testing Set" and st.session_state.X_test is not None:
+            idx_pilih = st.selectbox("Indeks Sampel Testing", range(len(st.session_state.X_test)))
             test_signal = st.session_state.X_test[idx_pilih]
-            true_label_str = "TAKIKARDIA" if np.argmax(st.session_state.y_test[idx_pilih]) == 1 else "BRADIKARDIA"
-        elif mode_uji == "Upload Sinyal ECG Baru (.csv)":
-            up_test = st.file_uploader("Upload 1 file CSV sinyal ECG pasien", type=["csv"], key="test_csv")
+            true_label_str = "Takikardia" if np.argmax(st.session_state.y_test[idx_pilih]) == 1 else "Bradikardia"
+        elif mode_uji == "Upload File Baru (.csv / .txt)":
+            up_test = st.file_uploader("Upload 1 file sinyal ECG pasien", type=["csv", "txt"], key="test_file")
             if up_test is not None:
-                sigs = load_csv_signals(up_test, target_len=seq_len)
+                sigs = load_signal_file(up_test, target_len=seq_len)
                 if len(sigs) > 0:
                     test_signal = sigs[0]
         else:
-            custom_bpm = st.slider("Atur Heart Rate Simulasi (BPM):", 35, 160, 120)
+            custom_bpm = st.slider("Heart Rate Simulasi (BPM)", 35, 160, 120)
             test_signal = generate_ecg_signal(custom_bpm, duration=5.0, fs=fs)
-            true_label_str = "TAKIKARDIA" if custom_bpm > 100 else ("BRADIKARDIA" if custom_bpm < 60 else "NORMAL (Batas)")
+            true_label_str = "Takikardia" if custom_bpm > 100 else ("Bradikardia" if custom_bpm < 60 else "Normal (Batas)")
 
         if test_signal is not None:
             memo = build_diagnosis_memo(test_signal, model, fs=fs)
 
-            # Plot Sinyal ECG + R-Peaks + Area Fokus CNN
-            fig_t, ax_t = plt.subplots(figsize=(11, 3.2))
+            # Plot Sinyal ECG Uji
+            fig_t, ax_t = plt.subplots(figsize=(11, 3.1))
             t_axis = np.arange(len(test_signal)) / fs
-            ax_t.plot(t_axis, test_signal, label="Sinyal ECG", color="#2c3e50")
+            ax_t.plot(t_axis, test_signal, label="Sinyal ECG", color="#1E293B", linewidth=1.2)
             if len(memo["peaks"]) > 0:
-                ax_t.scatter(memo["peaks"] / fs, test_signal[memo["peaks"]], color="red", zorder=5, label="Puncak R (R-Peak)")
-            ax_t.axvspan(memo["idx_range"][0] / fs, memo["idx_range"][1] / fs, color="orange", alpha=0.25, label="Fokus Aktivasi CNN")
-            ax_t.set_title(f"Analisis Sinyal ECG Uji | Prediksi: {memo['label']}")
+                ax_t.scatter(memo["peaks"] / fs, test_signal[memo["peaks"]], color="#B91C1C", s=26, zorder=5, label="R-Peak")
+            ax_t.axvspan(memo["idx_range"][0] / fs, memo["idx_range"][1] / fs, color="#CBD5E1", alpha=0.45, label="Fokus Aktivasi CNN")
+            ax_t.set_title(f"Analisis Sinyal ECG  |  Prediksi: {memo['label']}")
             ax_t.set_xlabel("Waktu (detik)"); ax_t.set_ylabel("Amplitudo (mV)")
-            ax_t.legend(loc="upper right"); ax_t.grid(True, alpha=0.3)
+            ax_t.legend(loc="upper right", frameon=False, fontsize=8.5)
+            ax_t.grid(True)
+            plt.tight_layout()
             st.pyplot(fig_t)
 
-            # Panel Memo Diagnosis (sesuai rincian pesan Olip di grup)
-            st.subheader("📋 Memo Hasil Diagnosis")
+            # 4 Kartu Metrik Ringkas
             m1, m2, m3, m4 = st.columns(4)
-            m1.metric("Hasil Klasifikasi", memo["label"])
+            m1.metric("Klasifikasi", memo["label"])
             m2.metric("Estimasi Heart Rate", f"{memo['est_bpm']:.1f} BPM")
             m3.metric("Interval RR Rata-rata", f"{memo['mean_rr']:.3f} dtk")
-            m4.metric("Kepercayaan Diri CNN-LSTM", f"{memo['confidence']:.2f}%")
+            m4.metric("Kepercayaan CNN-LSTM", f"{memo['confidence']:.1f}%")
 
-            memo_text = (
-                f"========================================================\n"
-                f"             MEMO PENDUKUNG DIAGNOSIS ARITMIA           \n"
-                f"========================================================\n"
-                f"• Label Sebenarnya (Ground Truth) : {true_label_str}\n"
-                f"• Hasil Prediksi Sistem           : {memo['label']}\n"
-                f"• Output Neuron [Y_Bradi, Y_Taki] : [{memo['y_bradi']:.4f}, {memo['y_taki']:.4f}]\n"
-                f"• Indeks Sampel Deteksi Utama     : Indeks {memo['idx_range'][0]} s.d. {memo['idx_range'][1]} "
-                f"(detik {memo['idx_range'][0]/fs:.2f} - {memo['idx_range'][1]/fs:.2f})\n"
-                f"• Jumlah Puncak R Terdeteksi      : {len(memo['peaks'])} puncak\n"
-                f"• Interval RR Rata-rata           : {memo['mean_rr']:.3f} detik ({memo['mean_rr']*1000:.1f} ms)\n"
-                f"• Estimasi Heart Rate             : {memo['est_bpm']:.1f} BPM\n"
-                f"• Tingkat Kepercayaan Diri CNN    : {memo['confidence']:.2f}%\n"
-                f"• Tingkat Temporal Memori LSTM    : {memo['lstm_status']} (Rata-rata Forget Gate: {memo['mean_forget']:.2f})\n"
-                f"========================================================"
-            )
-            st.code(memo_text, language="text")
+            # Panel Memo Diagnosis (HTML Table Minimalis)
+            st.markdown(f"""
+            <div class="memo-card">
+                <div class="memo-header">Memo Indeks Pendukung Diagnosis</div>
+                <table class="memo-table">
+                    <tr><td class="memo-key">Ground Truth (Label Sebenarnya)</td><td class="memo-val">{true_label_str}</td></tr>
+                    <tr><td class="memo-key">Hasil Prediksi Sistem</td><td class="memo-val">{memo['label']}</td></tr>
+                    <tr><td class="memo-key">Output Neuron [Y_Bradi, Y_Taki]</td><td class="memo-val">[{memo['y_bradi']:.4f}, {memo['y_taki']:.4f}]</td></tr>
+                    <tr><td class="memo-key">Indeks Segmen Deteksi Utama</td><td class="memo-val">Indeks {memo['idx_range'][0]} &ndash; {memo['idx_range'][1]} (detik {memo['idx_range'][0]/fs:.2f} &ndash; {memo['idx_range'][1]/fs:.2f})</td></tr>
+                    <tr><td class="memo-key">Jumlah Puncak R Terdeteksi</td><td class="memo-val">{len(memo['peaks'])} puncak</td></tr>
+                    <tr><td class="memo-key">Interval RR Rata-rata</td><td class="memo-val">{memo['mean_rr']:.3f} detik ({memo['mean_rr']*1000:.1f} ms)</td></tr>
+                    <tr><td class="memo-key">Estimasi Heart Rate</td><td class="memo-val">{memo['est_bpm']:.1f} BPM</td></tr>
+                    <tr><td class="memo-key">Tingkat Kepercayaan Diri CNN</td><td class="memo-val">{memo['confidence']:.2f}%</td></tr>
+                    <tr><td class="memo-key">Tingkat Temporal Memori LSTM</td><td class="memo-val">{memo['lstm_status']} (Rata-rata Forget Gate: {memo['mean_forget']:.2f})</td></tr>
+                </table>
+            </div>
+            """, unsafe_allow_html=True)
